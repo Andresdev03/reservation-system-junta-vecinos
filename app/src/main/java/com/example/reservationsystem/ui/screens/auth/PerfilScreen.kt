@@ -47,7 +47,7 @@ fun PerfilScreen(
             style = MaterialTheme.typography.titleMedium
         )
 
-        usuario.rol.permisos.forEach { permiso ->
+        usuario.permisos.forEach { permiso ->
             Text("• ${permiso.descripcion}")
         }
 
@@ -79,11 +79,6 @@ fun PerfilScreen(
             Text("Cerrar sesión")
         }
 
-        Text(
-            "Modo demostración: las cuentas nuevas y la sesión " +
-                    "no persisten al finalizar el proceso de la app.",
-            style = MaterialTheme.typography.bodySmall
-        )
     }
 
     if (confirmarSalida) {

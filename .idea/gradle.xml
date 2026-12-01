@@ -8,18 +8,8 @@
         <option name="externalProjectPath" value="$PROJECT_DIR$" />
         <option name="modules">
           <set>
-            <option value="/var/home/andres/Dev/Movile/AndroidStudioProjects/ReservationSystem" />
-            <option value="/var/home/andres/Dev/Movile/AndroidStudioProjects/ReservationSystem/app" />
-          </set>
-        </option>
-      </GradleProjectSettings>
-      <GradleProjectSettings>
-        <option name="testRunner" value="CHOOSE_PER_TEST" />
-        <option name="externalProjectPath" value="/var/home/andres/Dev/Movile/AndroidStudioProjects/ReservationSystem" />
-        <option name="modules">
-          <set>
-            <option value="/var/home/andres/Dev/Movile/AndroidStudioProjects/ReservationSystem" />
-            <option value="/var/home/andres/Dev/Movile/AndroidStudioProjects/ReservationSystem/app" />
+            <option value="/var/home/andres/Dev/Movile/AndroidStudioProjects/junta-vecinos/ReservationSystem" />
+            <option value="/var/home/andres/Dev/Movile/AndroidStudioProjects/junta-vecinos/ReservationSystem/app" />
           </set>
         </option>
       </GradleProjectSettings>

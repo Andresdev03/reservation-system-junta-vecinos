@@ -14,12 +14,8 @@ enum class Rol(
 ) {
     VECINO(
         etiqueta = "Vecino/a",
-        permisos = setOf(
-            Permiso.VER_INICIO,
-            Permiso.SOLICITAR_RESERVA
-        )
+        permisos = setOf(Permiso.VER_INICIO, Permiso.SOLICITAR_RESERVA)
     ),
-
     TESORERIA(
         etiqueta = "Tesorería",
         permisos = setOf(
@@ -29,7 +25,6 @@ enum class Rol(
             Permiso.GESTIONAR_MOVIMIENTOS
         )
     ),
-
     DIRECTIVA(
         etiqueta = "Directiva / Secretaría",
         permisos = setOf(
@@ -38,6 +33,10 @@ enum class Rol(
             Permiso.GESTIONAR_RESERVAS,
             Permiso.VER_MOVIMIENTOS
         )
+    ),
+    ADMIN(
+        etiqueta = "Administrador",
+        permisos = setOf(Permiso.VER_INICIO)
     )
 }
 
@@ -45,9 +44,8 @@ data class UsuarioSesion(
     val id: String,
     val nombre: String,
     val correo: String,
-    val rol: Rol
+    val rol: Rol,
+    val permisos: Set<Permiso> = rol.permisos
 ) {
-    fun tienePermiso(permiso: Permiso): Boolean {
-        return permiso in rol.permisos
-    }
+    fun tienePermiso(permiso: Permiso): Boolean = permiso in permisos
 }

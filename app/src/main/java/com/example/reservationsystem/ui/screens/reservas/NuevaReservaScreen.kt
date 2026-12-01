@@ -308,6 +308,7 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import com.example.reservationsystem.data.repository.FeriadosRepository
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -331,6 +332,14 @@ fun NuevaReservaScreen(
     var mostrarDatePicker by remember { mutableStateOf(false) }
     var mostrarTimePickerInicio by remember { mutableStateOf(false) }
     var mostrarTimePickerFin by remember { mutableStateOf(false) }
+
+    val feriados = remember { FeriadosRepository() }
+    var avisoFeriado by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(form.fecha) {
+        avisoFeriado = if (form.fecha.isBlank()) null
+        else feriados.nombreDeFeriado(form.fecha)
+    }
 
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -399,6 +408,13 @@ fun NuevaReservaScreen(
                         mostrarDatePicker = true
                     }
                 )
+
+                avisoFeriado?.let { nombre ->
+                    Text(
+                        text = "Aviso: el ${form.fecha} es feriado ($nombre).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
 
                 CampoSeleccionReserva(
                     valor = form.horaInicio,

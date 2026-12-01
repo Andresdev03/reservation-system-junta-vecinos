@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.reservationsystem.data.auth.AuthRepository
-import com.example.reservationsystem.data.auth.DemoAuthRepository
+import com.example.reservationsystem.data.auth.RemoteAuthRepository
+import com.example.reservationsystem.data.remote.ApiError
+import com.example.reservationsystem.data.remote.SessionStore
 import com.example.reservationsystem.domain.auth.UsuarioSesion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,20 @@ class AuthViewModel(
 
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState = _uiState.asStateFlow()
+
+    // Debe ir DESPUÉS de _uiState: la corrutina arranca de inmediato.
+    init {
+        viewModelScope.launch {
+            SessionStore.sesionExpirada.collect { expirada ->
+                if (expirada) {
+                    _uiState.value = AuthUiState(
+                        mensaje = "Tu sesión expiró. Inicia sesión nuevamente."
+                    )
+                    SessionStore.expiracionAtendida()
+                }
+            }
+        }
+    }
 
     private fun validarCorreo(correo: String): String? {
         val formato = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
@@ -68,6 +84,17 @@ class AuthViewModel(
                 operacion()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: ApiError) {
+                _uiState.value = _uiState.value.copy(
+                    mensaje = e.message,
+                    errores = e.campos.mapKeys { (campo, _) ->
+                        when (campo) {
+                            "email" -> "correo"
+                            "password" -> "clave"
+                            else -> campo
+                        }
+                    }
+                )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     mensaje = e.message ?: "No se pudo completar la operación."
@@ -169,7 +196,7 @@ class AuthViewModel(
 }
 
 class AuthViewModelFactory(
-    private val repository: AuthRepository = DemoAuthRepository()
+    private val repository: AuthRepository = RemoteAuthRepository()
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
