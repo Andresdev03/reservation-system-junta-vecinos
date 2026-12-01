@@ -13,5 +13,10 @@ data class ReservaEntity(
     val horaInicio: String,
     val horaFin: String,
     val estado: EstadoReserva,
-    val solicitanteId: String? = null
+    val solicitanteId: String? = null,
+    val dependenciaId: Long? = null,
+    val dependenciaNombre: String? = null,
+    val motivo: String? = null,
+    val observacion: String? = null,
+    val instruccionesPago: String? = null
 )

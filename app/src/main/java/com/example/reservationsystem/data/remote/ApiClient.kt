@@ -63,4 +63,9 @@ object ApiClient {
     }
 
     // En el bloque 2 se agregan reservasApi y finanzasApi con clienteConToken.
+    val reservasApi: ReservasApi by lazy {
+        retrofit(ApiConfig.RESERVAS_URL, clienteConToken).create(ReservasApi::class.java)
+    }
+
+    // finanzasApi se agrega en el bloque 3.
 }

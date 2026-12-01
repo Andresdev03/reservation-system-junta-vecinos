@@ -43,14 +43,13 @@ class MisReservasViewModel(
                 it.copy(cargando = true, error = null)
             }
 
+            // Muestra de inmediato lo guardado y actualiza desde el servidor.
+            launch { refrescar() }
+
             try {
                 repository.getMisReservas(usuario).collect { reservas ->
                     _uiState.update {
-                        it.copy(
-                            cargando = false,
-                            reservas = reservas,
-                            error = null
-                        )
+                        it.copy(reservas = reservas)
                     }
                 }
             } catch (e: CancellationException) {
@@ -63,6 +62,26 @@ class MisReservasViewModel(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun refrescar() {
+        try {
+            repository.refrescarMisReservas(usuario)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val mensaje = e.message ?: "No se pudieron actualizar tus reservas."
+
+            _uiState.update { estado ->
+                if (estado.reservas.isEmpty()) {
+                    estado.copy(error = mensaje)
+                } else {
+                    estado.copy(mensaje = mensaje)
+                }
+            }
+        } finally {
+            _uiState.update { it.copy(cargando = false) }
         }
     }
 

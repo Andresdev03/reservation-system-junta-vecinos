@@ -28,7 +28,10 @@ class MainActivity : ComponentActivity() {
             AppDatabase::class.java,
             "gestion_vecinal_db"
         )
-            .addMigrations(DatabaseMigrations.MIGRATION_3_4)
+            .addMigrations(
+                DatabaseMigrations.MIGRATION_3_4,
+                DatabaseMigrations.MIGRATION_4_5
+            )
             .build()
 
         val repository = AppRepository(

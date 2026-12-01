@@ -3,17 +3,30 @@ package com.example.reservationsystem.data.repository
 import com.example.reservationsystem.data.local.dao.MovimientoDao
 import com.example.reservationsystem.data.local.dao.ReservaDao
 import com.example.reservationsystem.data.local.entity.MovimientoEntity
-import com.example.reservationsystem.data.local.entity.ReservaEntity
-import com.example.reservationsystem.domain.model.EstadoReserva
+import com.example.reservationsystem.data.remote.ApiClient
+import com.example.reservationsystem.data.remote.DependenciaDto
+import com.example.reservationsystem.data.remote.ObservacionBody
+import com.example.reservationsystem.data.remote.ReservaBody
+import com.example.reservationsystem.data.remote.ReservasApi
+import com.example.reservationsystem.data.remote.aEntity
+import com.example.reservationsystem.data.remote.llamarApi
 import com.example.reservationsystem.domain.auth.Permiso
 import com.example.reservationsystem.domain.auth.UsuarioSesion
 
+enum class AccionReserva {
+    CONFIRMAR,
+    RECHAZAR,
+    SOLICITAR_AJUSTE
+}
+
 class AppRepository(
     private val movimientoDao: MovimientoDao,
-    private val reservaDao: ReservaDao
+    private val reservaDao: ReservaDao,
+    private val reservasApi: ReservasApi = ApiClient.reservasApi
 ) {
+    // ---------------- Movimientos (sin cambios; se conectan en el bloque 3) ----------------
+
     fun getMovimientos() = movimientoDao.getAllMovimientos()
-    fun getReservas() = reservaDao.getAllReservas()
     fun getTotalIngresos() = movimientoDao.getTotalIngresos()
     fun getTotalGastos() = movimientoDao.getTotalGastos()
 
@@ -58,68 +71,69 @@ class AppRepository(
         }
     }
 
-    suspend fun insertReserva(reserva: ReservaEntity) {
-        reservaDao.insertReserva(reserva)
-    }
-
     suspend fun getMovimientoById(id: Int): MovimientoEntity? {
         return movimientoDao.getMovimientoById(id)
     }
 
-    suspend fun existeReservaConSolapamiento(
-        fecha: String,
-        horaInicio: String,
-        horaFin: String
-    ): Boolean {
-        return reservaDao.existeReservaConSolapamiento(
-            fecha = fecha,
-            horaInicio = horaInicio,
-            horaFin = horaFin
-        )
-    }
+    // ---------------- Reservas (servidor como fuente de verdad, Room como caché) ----------------
 
-    suspend fun deleteReserva(
-        reserva: ReservaEntity,
-        usuario: UsuarioSesion
-    ) {
-        require(usuario.tienePermiso(Permiso.GESTIONAR_RESERVAS)) {
-            "Tu cuenta no puede administrar reservas."
-        }
-
-        reservaDao.deleteReserva(reserva)
-    }
-
-    suspend fun deleteReserva(reserva: ReservaEntity) {
-        reservaDao.deleteReserva(reserva)
-    }
+    fun getReservas() = reservaDao.getAllReservas()
 
     fun getMisReservas(usuario: UsuarioSesion) =
         reservaDao.getReservasPorUsuario(usuario.id)
 
-    suspend fun crearSolicitudReserva(
+    suspend fun limpiarReservasLocales() {
+        reservaDao.borrarTodas()
+    }
+
+    suspend fun obtenerDependencias(): List<DependenciaDto> {
+        return llamarApi { reservasApi.dependencias() }
+    }
+
+    suspend fun refrescarMisReservas(usuario: UsuarioSesion) {
+        val reservas = llamarApi { reservasApi.mias() }
+        reservaDao.reemplazarDeUsuario(
+            usuarioId = usuario.id,
+            reservas = reservas.map { it.aEntity() }
+        )
+    }
+
+    suspend fun refrescarTodasLasReservas(usuario: UsuarioSesion) {
+        require(usuario.tienePermiso(Permiso.GESTIONAR_RESERVAS)) {
+            "Tu cuenta no puede administrar reservas."
+        }
+
+        val reservas = llamarApi { reservasApi.todas() }
+        reservaDao.reemplazarTodas(reservas.map { it.aEntity() })
+    }
+
+    suspend fun crearReserva(
         usuario: UsuarioSesion,
+        dependenciaId: Long,
         fecha: String,
         horaInicio: String,
-        horaFin: String
-    ): Boolean {
+        horaFin: String,
+        motivo: String,
+        claveIdempotencia: String
+    ) {
         require(usuario.tienePermiso(Permiso.SOLICITAR_RESERVA)) {
             "Tu cuenta no puede solicitar reservas."
         }
 
-        require(usuario.id.isNotBlank()) {
-            "No se pudo identificar al usuario."
+        val creada = llamarApi {
+            reservasApi.crear(
+                clave = claveIdempotencia,
+                body = ReservaBody(
+                    dependenciaId = dependenciaId,
+                    fecha = fecha.trim(),
+                    horaInicio = horaInicio.trim(),
+                    horaFin = horaFin.trim(),
+                    motivo = motivo.trim()
+                )
+            )
         }
 
-        return reservaDao.insertarSiDisponible(
-            ReservaEntity(
-                solicitanteId = usuario.id,
-                solicitante = usuario.nombre,
-                fecha = fecha.trim(),
-                horaInicio = horaInicio.trim(),
-                horaFin = horaFin.trim(),
-                estado = EstadoReserva.PENDIENTE
-            )
-        )
+        reservaDao.upsert(creada.aEntity())
     }
 
     suspend fun cancelarMiReserva(
@@ -130,40 +144,36 @@ class AppRepository(
             "No se pudo identificar al usuario."
         }
 
-        val actualizadas = reservaDao.cancelarPendientePropia(
-            reservaId = reservaId,
-            usuarioId = usuario.id
-        )
-
-        check(actualizadas == 1) {
-            "No se pudo cancelar: la solicitud ya no está pendiente " +
-                    "o no pertenece a tu cuenta."
+        val cancelada = llamarApi {
+            reservasApi.cancelar(reservaId.toLong(), ObservacionBody(null))
         }
+
+        reservaDao.upsert(cancelada.aEntity())
     }
 
-    suspend fun resolverSolicitudPendiente(
+    suspend fun resolverSolicitud(
         reservaId: Int,
-        nuevoEstado: EstadoReserva,
+        accion: AccionReserva,
+        observacion: String?,
         usuario: UsuarioSesion
     ) {
         require(usuario.tienePermiso(Permiso.GESTIONAR_RESERVAS)) {
             "Tu cuenta no puede administrar reservas."
         }
 
-        require(
-            nuevoEstado == EstadoReserva.CONFIRMADA ||
-                    nuevoEstado == EstadoReserva.RECHAZADA
-        ) {
-            "Cambio de estado no permitido."
-        }
-
-        val actualizadas = reservaDao.cambiarEstadoPendiente(
-            reservaId = reservaId,
-            nuevoEstado = nuevoEstado
+        val id = reservaId.toLong()
+        val cuerpo = ObservacionBody(
+            observacion?.trim()?.takeIf { it.isNotEmpty() }
         )
 
-        check(actualizadas == 1) {
-            "La solicitud ya no está pendiente. Revisa su estado actual."
+        val actualizada = llamarApi {
+            when (accion) {
+                AccionReserva.CONFIRMAR -> reservasApi.confirmar(id, cuerpo)
+                AccionReserva.RECHAZAR -> reservasApi.rechazar(id, cuerpo)
+                AccionReserva.SOLICITAR_AJUSTE -> reservasApi.solicitarAjuste(id, cuerpo)
+            }
         }
+
+        reservaDao.upsert(actualizada.aEntity())
     }
 }

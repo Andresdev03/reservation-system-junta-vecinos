@@ -23,6 +23,11 @@ fun AppRoot(mainViewModel: MainViewModel) {
 
     LaunchedEffect(usuario?.id) {
         mainViewModel.limpiarEstadoTemporal()
+
+        // Sin sesión (inicio de la app, cierre o expiración): se borra la caché de reservas.
+        if (usuario == null) {
+            mainViewModel.limpiarDatosLocales()
+        }
     }
 
     if (usuario == null) {

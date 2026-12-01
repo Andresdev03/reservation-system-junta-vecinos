@@ -1,8 +1,5 @@
 package com.example.reservationsystem.ui.screens.reservas
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +11,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -34,14 +30,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.reservationsystem.R
 import com.example.reservationsystem.data.local.entity.ReservaEntity
+import com.example.reservationsystem.domain.auth.UsuarioSesion
 import com.example.reservationsystem.domain.model.EstadoReserva
 import com.example.reservationsystem.viewmodel.MainViewModel
-import com.example.reservationsystem.domain.auth.UsuarioSesion
+
+private enum class TipoObservacion { RECHAZAR, AJUSTE }
+
+private data class ObservacionPendiente(
+    val reserva: ReservaEntity,
+    val tipo: TipoObservacion
+)
 
 @Composable
 fun ReservasScreen(
@@ -50,12 +51,19 @@ fun ReservasScreen(
     onAgregarReserva: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val actualizando by viewModel.actualizandoReservas.collectAsStateWithLifecycle()
     val mensajeExitoReserva by viewModel.mensajeExitoReserva.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    var reservaAEliminar by remember { mutableStateOf<ReservaEntity?>(null) }
+    var observacionPendiente by remember {
+        mutableStateOf<ObservacionPendiente?>(null)
+    }
 
     val hayReservas = state.reservas.isNotEmpty()
+
+    LaunchedEffect(usuario.id) {
+        viewModel.refrescarReservas(usuario)
+    }
 
     LaunchedEffect(mensajeExitoReserva) {
         mensajeExitoReserva?.let { mensaje ->
@@ -74,65 +82,84 @@ fun ReservasScreen(
             }
         }
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AnimatedVisibility(
-                visible = !hayReservas,
-                enter = fadeIn(),
-                exit = fadeOut()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = "Reservas registradas",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f)
+                )
+
+                TextButton(
+                    onClick = { viewModel.refrescarReservas(usuario) },
+                    enabled = !actualizando
+                ) {
+                    Text(if (actualizando) "Actualizando…" else "Actualizar")
+                }
+            }
+
+            if (actualizando) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (!hayReservas && !actualizando) {
                 EmptyReservasState(onAgregarReserva = onAgregarReserva)
             }
 
-            AnimatedVisibility(
-                visible = hayReservas,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+            if (hayReservas) {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item {
-                        Text(
-                            text = "Reservas registradas",
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                    }
-
-                    items(state.reservas) { reserva ->
+                    items(state.reservas, key = { it.id }) { reserva ->
                         ReservaItem(
                             reserva = reserva,
                             onConfirmar = {
                                 viewModel.confirmarReserva(reserva, usuario)
                             },
                             onRechazar = {
-                                viewModel.rechazarReserva(reserva, usuario)
+                                observacionPendiente = ObservacionPendiente(
+                                    reserva,
+                                    TipoObservacion.RECHAZAR
+                                )
                             },
-                            onEliminar = {
-                                reservaAEliminar = reserva
+                            onAjuste = {
+                                observacionPendiente = ObservacionPendiente(
+                                    reserva,
+                                    TipoObservacion.AJUSTE
+                                )
                             }
                         )
                     }
                 }
             }
-
-            reservaAEliminar?.let { reserva ->
-                ConfirmarEliminarReservaDialog(
-                    reserva = reserva,
-                    onDismiss = {
-                        reservaAEliminar = null
-                    },
-                    onConfirm = {
-                        viewModel.eliminarReserva(reserva, usuario)
-                        reservaAEliminar = null
-                    }
-                )
-            }
         }
+    }
+
+    observacionPendiente?.let { pendiente ->
+        ObservacionDialog(
+            pendiente = pendiente,
+            onDismiss = { observacionPendiente = null },
+            onConfirm = { observacion ->
+                when (pendiente.tipo) {
+                    TipoObservacion.RECHAZAR ->
+                        viewModel.rechazarReserva(pendiente.reserva, usuario, observacion)
+
+                    TipoObservacion.AJUSTE ->
+                        viewModel.solicitarAjusteReserva(pendiente.reserva, usuario, observacion)
+                }
+                observacionPendiente = null
+            }
+        )
     }
 }
 
@@ -177,101 +204,106 @@ private fun ReservaItem(
     reserva: ReservaEntity,
     onConfirmar: () -> Unit,
     onRechazar: () -> Unit,
-    onEliminar: () -> Unit
+    onAjuste: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = reserva.solicitante,
-                    style = MaterialTheme.typography.titleMedium
-                )
+            Text(
+                text = reserva.solicitante,
+                style = MaterialTheme.typography.titleMedium
+            )
 
-                Text("Fecha: ${reserva.fecha}")
-                Text("Hora inicio: ${reserva.horaInicio}")
-                Text("Hora fin: ${reserva.horaFin}")
+            reserva.dependenciaNombre?.let { Text(it) }
 
-                Text(
-                    text = "Estado: ${reserva.estado}",
-                    color = when (reserva.estado) {
-                        EstadoReserva.PENDIENTE ->
-                            MaterialTheme.colorScheme.tertiary
+            Text("Fecha: ${reserva.fecha}")
+            Text("Hora inicio: ${reserva.horaInicio}")
+            Text("Hora fin: ${reserva.horaFin}")
 
-                        EstadoReserva.CONFIRMADA ->
-                            MaterialTheme.colorScheme.primary
+            reserva.motivo?.let { Text("Motivo: $it") }
 
-                        EstadoReserva.RECHAZADA ->
-                            MaterialTheme.colorScheme.error
+            Text(
+                text = "Estado: ${reserva.estado}",
+                color = when (reserva.estado) {
+                    EstadoReserva.PENDIENTE,
+                    EstadoReserva.AJUSTE_SOLICITADO ->
+                        MaterialTheme.colorScheme.tertiary
 
-                        EstadoReserva.CANCELADA ->
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                    EstadoReserva.CONFIRMADA ->
+                        MaterialTheme.colorScheme.primary
+
+                    EstadoReserva.RECHAZADA ->
+                        MaterialTheme.colorScheme.error
+
+                    EstadoReserva.CANCELADA ->
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+
+            reserva.observacion?.let { Text("Observación: $it") }
+
+            if (reserva.estado == EstadoReserva.PENDIENTE) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(onClick = onConfirmar) {
+                        Text("Confirmar")
                     }
-                )
 
-                if (reserva.estado == EstadoReserva.PENDIENTE) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedButton(onClick = onAjuste) {
+                        Text("Ajuste")
+                    }
+
+                    OutlinedButton(
+                        onClick = onRechazar
                     ) {
-                        Button(
-                            onClick = onConfirmar,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Text("Confirmar")
-                        }
-
-                        OutlinedButton(
-                            onClick = onRechazar,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            )
-                        ) {
-                            Text("Rechazar")
-                        }
+                        Text("Rechazar")
                     }
                 }
-            }
-
-            IconButton(onClick = onEliminar) {
-                Icon(
-                    painter = painterResource(id = R.drawable.delete_24dp_e3e3e3_fill0_wght400_grad0_opsz24),
-                    contentDescription = "Eliminar reserva"
-                )
             }
         }
     }
 }
 
 @Composable
-private fun ConfirmarEliminarReservaDialog(
-    reserva: ReservaEntity,
+private fun ObservacionDialog(
+    pendiente: ObservacionPendiente,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: (String) -> Unit
 ) {
+    var texto by remember { mutableStateOf("") }
+
+    val titulo = if (pendiente.tipo == TipoObservacion.RECHAZAR) {
+        "Rechazar solicitud"
+    } else {
+        "Solicitar ajuste"
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text("Eliminar reserva")
-        },
+        title = { Text(titulo) },
         text = {
-            Text("¿Deseas eliminar la reserva de ${reserva.solicitante}?")
+            OutlinedTextField(
+                value = texto,
+                onValueChange = { if (it.length <= 500) texto = it },
+                label = { Text("Observación para el vecino") },
+                supportingText = { Text("${texto.length}/500") },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text("Eliminar")
+            TextButton(
+                onClick = { onConfirm(texto.trim()) },
+                enabled = texto.isNotBlank()
+            ) {
+                Text("Enviar")
             }
         },
         dismissButton = {

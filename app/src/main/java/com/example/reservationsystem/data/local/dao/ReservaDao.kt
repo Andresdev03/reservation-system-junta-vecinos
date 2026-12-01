@@ -96,4 +96,31 @@ abstract class ReservaDao {
 
     @Delete
     abstract suspend fun deleteReserva(reserva: ReservaEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsert(reserva: ReservaEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertTodas(reservas: List<ReservaEntity>)
+
+    @Query("DELETE FROM reservas WHERE solicitanteId = :usuarioId")
+    abstract suspend fun borrarDeUsuario(usuarioId: String)
+
+    @Query("DELETE FROM reservas")
+    abstract suspend fun borrarTodas()
+
+    @Transaction
+    open suspend fun reemplazarDeUsuario(
+        usuarioId: String,
+        reservas: List<ReservaEntity>
+    ) {
+        borrarDeUsuario(usuarioId)
+        upsertTodas(reservas)
+    }
+
+    @Transaction
+    open suspend fun reemplazarTodas(reservas: List<ReservaEntity>) {
+        borrarTodas()
+        upsertTodas(reservas)
+    }
 }

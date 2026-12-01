@@ -1,294 +1,4 @@
 package com.example.reservationsystem.ui.screens.reservas
-/*
-import android.os.Build
-import androidx.annotation.RequiresApi
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.example.reservationsystem.viewmodel.MainViewModel
-import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.ZoneOffset
-
-@RequiresApi(Build.VERSION_CODES.O)
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun NuevaReservaScreen(
-    viewModel: MainViewModel,
-    onVolver: () -> Unit
-) {
-    var form by remember { mutableStateOf(ReservaFormState()) }
-    val scope = rememberCoroutineScope()
-
-    var mostrarDatePicker by remember { mutableStateOf(false) }
-    var mostrarTimePickerInicio by remember { mutableStateOf(false) }
-    var mostrarTimePickerFin by remember { mutableStateOf(false) }
-
-    val datePickerState = rememberDatePickerState()
-    val timePickerInicioState = rememberTimePickerState(is24Hour = true)
-    val timePickerFinState = rememberTimePickerState(is24Hour = true)
-
-    val formatoFecha = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-    val formatoHora = DateTimeFormatter.ofPattern("HH:mm")
-
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Nueva reserva",
-                style = MaterialTheme.typography.headlineSmall
-            )
-
-            OutlinedTextField(
-                value = form.solicitante,
-                onValueChange = {
-                    form = form.copy(
-                        solicitante = it,
-                        solicitanteError = null,
-                        duplicidadError = null
-                    )
-                },
-                label = { Text("Solicitante") },
-                isError = form.solicitanteError != null,
-                supportingText = {
-                    form.solicitanteError?.let { Text(it) }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = form.fecha,
-                onValueChange = { },
-                readOnly = true,
-                label = { Text("Fecha") },
-                placeholder = { Text("Selecciona una fecha") },
-                isError = form.fechaError != null,
-                supportingText = {
-                    form.fechaError?.let { Text(it) }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                trailingIcon = {
-                    TextButton(onClick = { mostrarDatePicker = true }) {
-                        Text("Elegir")
-                    }
-                }
-            )
-
-            OutlinedTextField(
-                value = form.horaInicio,
-                onValueChange = { },
-                readOnly = true,
-                label = { Text("Hora de inicio") },
-                placeholder = { Text("Selecciona hora") },
-                isError = form.horaInicioError != null,
-                supportingText = {
-                    form.horaInicioError?.let { Text(it) }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                trailingIcon = {
-                    TextButton(onClick = { mostrarTimePickerInicio = true }) {
-                        Text("Elegir")
-                    }
-                }
-            )
-
-            OutlinedTextField(
-                value = form.horaFin,
-                onValueChange = { },
-                readOnly = true,
-                label = { Text("Hora de fin") },
-                placeholder = { Text("Selecciona hora") },
-                isError = form.horaFinError != null || form.duplicidadError != null,
-                supportingText = {
-                    when {
-                        form.horaFinError != null -> Text(form.horaFinError!!)
-                        form.duplicidadError != null -> Text(form.duplicidadError!!)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                trailingIcon = {
-                    TextButton(onClick = { mostrarTimePickerFin = true }) {
-                        Text("Elegir")
-                    }
-                }
-            )
-
-            Button(
-                onClick = {
-                    scope.launch {
-                        val resultado = viewModel.guardarReserva(form)
-
-                        val tieneErrores = resultado.solicitanteError != null ||
-                                resultado.fechaError != null ||
-                                resultado.horaInicioError != null ||
-                                resultado.horaFinError != null ||
-                                resultado.duplicidadError != null
-
-                        if (tieneErrores) {
-                            form = resultado
-                        } else {
-                            onVolver()
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Guardar reserva")
-            }
-
-            OutlinedButton(
-                onClick = onVolver,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Cancelar")
-            }
-        }
-    }
-
-    if (mostrarDatePicker) {
-        DatePickerDialog(
-            onDismissRequest = { mostrarDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val fechaSeleccionada = datePickerState.selectedDateMillis
-
-                        if (fechaSeleccionada != null) {
-                            val fecha = Instant
-                                .ofEpochMilli(fechaSeleccionada)
-                                .atZone(ZoneOffset.UTC)
-                                .toLocalDate()
-                                .format(formatoFecha)
-
-                            form = form.copy(
-                                fecha = fecha,
-                                fechaError = null,
-                                duplicidadError = null
-                            )
-                        }
-
-                        mostrarDatePicker = false
-                    }
-                ) {
-                    Text("Aceptar")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { mostrarDatePicker = false }) {
-                    Text("Cancelar")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    if (mostrarTimePickerInicio) {
-        TimePickerDialogSimple(
-            titulo = "Hora de inicio",
-            onDismiss = { mostrarTimePickerInicio = false },
-            onConfirm = {
-                val hora = LocalTime.of(
-                    timePickerInicioState.hour,
-                    timePickerInicioState.minute
-                ).format(formatoHora)
-
-                form = form.copy(
-                    horaInicio = hora,
-                    horaInicioError = null,
-                    duplicidadError = null
-                )
-
-                mostrarTimePickerInicio = false
-            },
-            content = {
-                TimePicker(state = timePickerInicioState)
-            }
-        )
-    }
-
-    if (mostrarTimePickerFin) {
-        TimePickerDialogSimple(
-            titulo = "Hora de fin",
-            onDismiss = { mostrarTimePickerFin = false },
-            onConfirm = {
-                val hora = LocalTime.of(
-                    timePickerFinState.hour,
-                    timePickerFinState.minute
-                ).format(formatoHora)
-
-                form = form.copy(
-                    horaFin = hora,
-                    horaFinError = null,
-                    duplicidadError = null
-                )
-
-                mostrarTimePickerFin = false
-            },
-            content = {
-                TimePicker(state = timePickerFinState)
-            }
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimePickerDialogSimple(
-    titulo: String,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(titulo)
-        },
-        text = {
-            content()
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text("Aceptar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    )
-}
-*/
-
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -309,6 +19,8 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import com.example.reservationsystem.data.repository.FeriadosRepository
+import com.example.reservationsystem.data.remote.ApiError
+import com.example.reservationsystem.data.remote.DependenciaDto
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -328,6 +40,35 @@ fun NuevaReservaScreen(
 
     var guardando by remember { mutableStateOf(false) }
     var errorGuardado by remember { mutableStateOf<String?>(null) }
+
+    var dependencias by remember { mutableStateOf<List<DependenciaDto>>(emptyList()) }
+    var cargandoDependencias by remember { mutableStateOf(true) }
+    var errorDependencias by remember { mutableStateOf<String?>(null) }
+    var menuDependencias by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        cargandoDependencias = true
+        errorDependencias = null
+
+        try {
+            dependencias = viewModel.cargarDependencias()
+
+            if (dependencias.size == 1 && form.dependenciaId == null) {
+                val unica = dependencias.first()
+                form = form.copy(
+                    dependenciaId = unica.id,
+                    dependenciaNombre = unica.nombre
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorDependencias =
+                e.message ?: "No se pudieron cargar las dependencias."
+        } finally {
+            cargandoDependencias = false
+        }
+    }
 
     var mostrarDatePicker by remember { mutableStateOf(false) }
     var mostrarTimePickerInicio by remember { mutableStateOf(false) }
@@ -398,6 +139,46 @@ fun NuevaReservaScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                Text(
+                    text = "Horario de atención: 08:00 a 23:00.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Box {
+                    CampoSeleccionReserva(
+                        valor = form.dependenciaNombre,
+                        etiqueta = "Dependencia",
+                        placeholder = if (cargandoDependencias) {
+                            "Cargando…"
+                        } else {
+                            "Selecciona una dependencia"
+                        },
+                        error = form.dependenciaError ?: errorDependencias,
+                        habilitado = !guardando && !cargandoDependencias,
+                        onElegir = { menuDependencias = true }
+                    )
+
+                    DropdownMenu(
+                        expanded = menuDependencias,
+                        onDismissRequest = { menuDependencias = false }
+                    ) {
+                        dependencias.forEach { dependencia ->
+                            DropdownMenuItem(
+                                text = { Text(dependencia.nombre) },
+                                onClick = {
+                                    form = form.copy(
+                                        dependenciaId = dependencia.id,
+                                        dependenciaNombre = dependencia.nombre,
+                                        dependenciaError = null,
+                                        duplicidadError = null
+                                    )
+                                    menuDependencias = false
+                                }
+                            )
+                        }
+                    }
+                }
+
                 CampoSeleccionReserva(
                     valor = form.fecha,
                     etiqueta = "Fecha",
@@ -436,6 +217,23 @@ fun NuevaReservaScreen(
                     onElegir = {
                         mostrarTimePickerFin = true
                     }
+                )
+
+                OutlinedTextField(
+                    value = form.motivo,
+                    onValueChange = {
+                        if (it.length <= 300) {
+                            form = form.copy(motivo = it, motivoError = null)
+                        }
+                    },
+                    label = { Text("Motivo de la solicitud") },
+                    isError = form.motivoError != null,
+                    supportingText = {
+                        Text(form.motivoError ?: "${form.motivo.length}/300")
+                    },
+                    enabled = !guardando,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 form.solicitanteError?.let { mensaje ->
@@ -497,14 +295,8 @@ fun NuevaReservaScreen(
 
                                     form = resultado
 
-                                    val tieneErrores =
-                                        resultado.solicitanteError != null ||
-                                                resultado.fechaError != null ||
-                                                resultado.horaInicioError != null ||
-                                                resultado.horaFinError != null ||
-                                                resultado.duplicidadError != null
-
-                                    completado = !tieneErrores
+                                } catch (e: ApiError) {
+                                    errorGuardado = e.message
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

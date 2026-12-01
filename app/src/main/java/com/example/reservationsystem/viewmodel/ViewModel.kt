@@ -27,6 +27,10 @@ import com.example.reservationsystem.domain.auth.Permiso
 import com.example.reservationsystem.domain.auth.UsuarioSesion
 import kotlinx.coroutines.CancellationException
 import com.example.reservationsystem.domain.model.ResultadoOperacion
+import com.example.reservationsystem.data.remote.ApiError
+import com.example.reservationsystem.data.remote.DependenciaDto
+import com.example.reservationsystem.data.repository.AccionReserva
+import java.util.UUID
 data class DashboardUiState(
     val movimientos: List<MovimientoEntity> = emptyList(),
     val reservas: List<ReservaEntity> = emptyList(),
@@ -75,6 +79,9 @@ class MainViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DashboardUiState()
     )
+
+    private val _actualizandoReservas = MutableStateFlow(false)
+    val actualizandoReservas: StateFlow<Boolean> = _actualizandoReservas
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun validarHora(hora: String): LocalTime? {
@@ -136,25 +143,32 @@ class MainViewModel(
         _mensajeExitoReserva.value = null
     }
 
-    fun eliminarReserva(
-        reserva: ReservaEntity,
-        usuario: UsuarioSesion
-    ) {
+    fun limpiarDatosLocales() {
+        viewModelScope.launch {
+            repository.limpiarReservasLocales()
+        }
+    }
+
+    fun refrescarReservas(usuario: UsuarioSesion) {
+        if (_actualizandoReservas.value) return
+        _actualizandoReservas.value = true
+
         viewModelScope.launch {
             try {
-                repository.deleteReserva(
-                    reserva = reserva,
-                    usuario = usuario
-                )
-
-                _mensajeExitoReserva.value = "Reserva eliminada correctamente."
+                repository.refrescarTodasLasReservas(usuario)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _mensajeExitoReserva.value =
-                    "No se pudo eliminar la reserva."
+                    e.message ?: "No se pudieron actualizar las reservas."
+            } finally {
+                _actualizandoReservas.value = false
             }
         }
+    }
+
+    suspend fun cargarDependencias(): List<DependenciaDto> {
+        return repository.obtenerDependencias()
     }
 
     suspend fun obtenerFormularioMovimientoPorId(
@@ -188,98 +202,105 @@ class MainViewModel(
         require(usuario.tienePermiso(Permiso.SOLICITAR_RESERVA)) {
             "Tu cuenta no puede solicitar reservas."
         }
-        val solicitanteError =
-            if (form.solicitante.isBlank()) "El solicitante es obligatorio" else null
+
+        val apertura = LocalTime.of(8, 0)
+        val cierre = LocalTime.of(23, 0)
+        val formatoHora = DateTimeFormatter.ofPattern("HH:mm")
+        val ahora = LocalDateTime.now()
+
+        val fecha = runCatching { LocalDate.parse(form.fecha.trim()) }.getOrNull()
+        val inicio = runCatching {
+            LocalTime.parse(form.horaInicio.trim(), formatoHora)
+        }.getOrNull()
+        val fin = runCatching {
+            LocalTime.parse(form.horaFin.trim(), formatoHora)
+        }.getOrNull()
+        val dependenciaId = form.dependenciaId
+
+        val dependenciaError =
+            if (dependenciaId == null) "Selecciona una dependencia." else null
+
+        val motivoError = when {
+            form.motivo.isBlank() -> "Indica el motivo de la solicitud."
+            form.motivo.trim().length > 300 -> "Máximo 300 caracteres."
+            else -> null
+        }
 
         val fechaError = when {
             form.fecha.isBlank() -> "La fecha es obligatoria"
-
-            else -> {
-                val formatoFecha = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-                val formatoHora = DateTimeFormatter.ofPattern("HH:mm")
-
-                try {
-                    val fechaSeleccionada = LocalDate.parse(form.fecha, formatoFecha)
-                    val horaFinSeleccionada = LocalTime.parse(form.horaFin, formatoHora)
-
-                    val finReserva = LocalDateTime.of(
-                        fechaSeleccionada,
-                        horaFinSeleccionada
-                    )
-
-                    val ahora = LocalDateTime.now()
-
-                    when {
-                        fechaSeleccionada.isBefore(LocalDate.now()) ->
-                            "No puedes crear una reserva en una fecha pasada"
-
-                        finReserva.isBefore(ahora) ->
-                            "No puedes crear una reserva cuyo horario ya finalizó"
-
-                        else -> null
-                    }
-                } catch (e: Exception) {
-                    "Fecha u hora inválida"
-                }
-            }
+            fecha == null -> "Fecha inválida"
+            fecha.isBefore(ahora.toLocalDate()) ->
+                "No puedes crear una reserva en una fecha pasada"
+            else -> null
         }
 
+        val horaInicioError = when {
+            form.horaInicio.isBlank() -> "La hora de inicio es obligatoria"
+            inicio == null -> "Usa formato HH:mm"
+            inicio.isBefore(apertura) -> "Atendemos desde las 08:00"
+            else -> null
+        }
 
-        val horaInicioError =
-            if (form.horaInicio.isBlank()) "La hora de inicio es obligatoria" else null
+        val horaFinError = when {
+            form.horaFin.isBlank() -> "La hora de fin es obligatoria"
+            fin == null -> "Usa formato HH:mm"
+            fin.isAfter(cierre) -> "Atendemos hasta las 23:00"
+            inicio != null && !fin.isAfter(inicio) ->
+                "La hora de fin debe ser posterior a la hora de inicio"
+            fecha != null && LocalDateTime.of(fecha, fin).isBefore(ahora) ->
+                "No puedes crear una reserva cuyo horario ya finalizó"
+            else -> null
+        }
 
-        val horaFinError =
-            if (form.horaFin.isBlank()) "La hora de fin es obligatoria" else null
-
-        if (solicitanteError != null || fechaError != null ||
+        if (dependenciaError != null || motivoError != null || fechaError != null ||
             horaInicioError != null || horaFinError != null
         ) {
             return form.copy(
-                solicitanteError = solicitanteError,
+                solicitanteError = null,
+                dependenciaError = dependenciaError,
                 fechaError = fechaError,
                 horaInicioError = horaInicioError,
                 horaFinError = horaFinError,
+                motivoError = motivoError,
                 duplicidadError = null
             )
         }
 
-        val inicio = validarHora(form.horaInicio)
-        val fin = validarHora(form.horaFin)
-
-        if (inicio == null || fin == null) {
-            return form.copy(
-                solicitanteError = null,
-                fechaError = null,
-                horaInicioError = if (inicio == null) "Usa formato HH:mm" else null,
-                horaFinError = if (fin == null) "Usa formato HH:mm" else null,
-                duplicidadError = null
+        try {
+            repository.crearReserva(
+                usuario = usuario,
+                dependenciaId = requireNotNull(dependenciaId),
+                fecha = form.fecha,
+                horaInicio = form.horaInicio,
+                horaFin = form.horaFin,
+                motivo = form.motivo,
+                claveIdempotencia = form.claveIdempotencia
             )
-        }
+        } catch (e: ApiError) {
+            // Tras un rechazo del servidor se usa una clave nueva para el próximo intento.
+            val claveNueva = UUID.randomUUID().toString()
 
-        if (fin <= inicio) {
-            return form.copy(
-                solicitanteError = null,
-                fechaError = null,
-                horaFinError = "La hora de fin debe ser posterior a la hora de inicio",
-                duplicidadError = null
-            )
-        }
+            if (e.status == 409) {
+                return form.copy(
+                    claveIdempotencia = claveNueva,
+                    duplicidadError = e.message ?: "El horario no está disponible."
+                )
+            }
 
-        val creada = repository.crearSolicitudReserva(
-            usuario = usuario,
-            fecha = form.fecha,
-            horaInicio = form.horaInicio,
-            horaFin = form.horaFin
-        )
+            if (e.campos.isNotEmpty()) {
+                return form.copy(
+                    claveIdempotencia = claveNueva,
+                    dependenciaError = e.campos["dependenciaId"],
+                    fechaError = e.campos["fecha"],
+                    horaInicioError = e.campos["horaInicio"],
+                    horaFinError = e.campos["horaFin"],
+                    motivoError = e.campos["motivo"],
+                    duplicidadError = null
+                )
+            }
 
-        if (!creada) {
-            return form.copy(
-                solicitanteError = null,
-                fechaError = null,
-                horaInicioError = null,
-                horaFinError = null,
-                duplicidadError = "El horario se solapa con una reserva existente"
-            )
+            // Errores de red o del servidor: se muestra el mensaje y se conserva la clave.
+            throw e
         }
 
         _mensajeExito.value = "Reserva creada correctamente"
@@ -425,44 +446,50 @@ class MainViewModel(
         reserva: ReservaEntity,
         usuario: UsuarioSesion
     ) {
-        resolverSolicitud(
-            reservaId = reserva.id,
-            nuevoEstado = EstadoReserva.CONFIRMADA,
-            usuario = usuario
-        )
+        resolverSolicitud(reserva.id, AccionReserva.CONFIRMAR, null, usuario)
     }
 
     fun rechazarReserva(
         reserva: ReservaEntity,
-        usuario: UsuarioSesion
+        usuario: UsuarioSesion,
+        observacion: String
+    ) {
+        resolverSolicitud(reserva.id, AccionReserva.RECHAZAR, observacion, usuario)
+    }
+
+    fun solicitarAjusteReserva(
+        reserva: ReservaEntity,
+        usuario: UsuarioSesion,
+        observacion: String
     ) {
         resolverSolicitud(
-            reservaId = reserva.id,
-            nuevoEstado = EstadoReserva.RECHAZADA,
-            usuario = usuario
+            reserva.id,
+            AccionReserva.SOLICITAR_AJUSTE,
+            observacion,
+            usuario
         )
     }
 
-
     private fun resolverSolicitud(
         reservaId: Int,
-        nuevoEstado: EstadoReserva,
+        accion: AccionReserva,
+        observacion: String?,
         usuario: UsuarioSesion
     ) {
         viewModelScope.launch {
             try {
-                repository.resolverSolicitudPendiente(
+                repository.resolverSolicitud(
                     reservaId = reservaId,
-                    nuevoEstado = nuevoEstado,
+                    accion = accion,
+                    observacion = observacion,
                     usuario = usuario
                 )
 
-                _mensajeExitoReserva.value =
-                    if (nuevoEstado == EstadoReserva.CONFIRMADA) {
-                        "Reserva confirmada correctamente"
-                    } else {
-                        "Reserva rechazada correctamente"
-                    }
+                _mensajeExitoReserva.value = when (accion) {
+                    AccionReserva.CONFIRMAR -> "Reserva confirmada correctamente"
+                    AccionReserva.RECHAZAR -> "Reserva rechazada correctamente"
+                    AccionReserva.SOLICITAR_AJUSTE -> "Se solicitó un ajuste al vecino"
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

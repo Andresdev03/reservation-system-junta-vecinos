@@ -1,15 +1,44 @@
 package com.example.reservationsystem.ui.screens.reservas
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.reservationsystem.domain.model.EstadoReserva
 import com.example.reservationsystem.viewmodel.MisReservasViewModel
+
+private fun etiquetaEstado(estado: EstadoReserva): String = when (estado) {
+    EstadoReserva.PENDIENTE -> "Pendiente"
+    EstadoReserva.CONFIRMADA -> "Confirmada"
+    EstadoReserva.RECHAZADA -> "Rechazada"
+    EstadoReserva.AJUSTE_SOLICITADO -> "Ajuste solicitado"
+    EstadoReserva.CANCELADA -> "Cancelada"
+}
 
 @Composable
 fun MisReservasScreen(
@@ -66,13 +95,13 @@ fun MisReservasScreen(
                 }
             }
 
-            when {
-                state.cargando -> {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            if (state.cargando) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
+            when {
                 state.error != null -> {
                     Text(
                         text = state.error.orEmpty(),
@@ -84,7 +113,7 @@ fun MisReservasScreen(
                     }
                 }
 
-                state.reservas.isEmpty() -> {
+                state.reservas.isEmpty() && !state.cargando -> {
                     Text("Todavía no tienes reservas.")
                     Text("Puedes crear una solicitud con el botón Nueva.")
                 }
@@ -104,51 +133,54 @@ fun MisReservasScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
-                                    verticalArrangement =
-                                        Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = reserva.fecha,
-                                        style =
-                                            MaterialTheme.typography.titleMedium
+                                        style = MaterialTheme.typography.titleMedium
                                     )
 
-                                    Text(
-                                        "${reserva.horaInicio} a ${reserva.horaFin}"
-                                    )
+                                    reserva.dependenciaNombre?.let {
+                                        Text(it)
+                                    }
 
-                                    Text(
-                                        text = "Estado: ${
-                                            when (reserva.estado) {
-                                                EstadoReserva.PENDIENTE ->
-                                                    "Pendiente"
-                                                EstadoReserva.CONFIRMADA ->
-                                                    "Confirmada"
-                                                EstadoReserva.RECHAZADA ->
-                                                    "Rechazada"
-                                                EstadoReserva.CANCELADA ->
-                                                    "Cancelada"
-                                            }
-                                        }"
-                                    )
+                                    Text("${reserva.horaInicio} a ${reserva.horaFin}")
+
+                                    reserva.motivo?.let {
+                                        Text("Motivo: $it")
+                                    }
+
+                                    Text("Estado: ${etiquetaEstado(reserva.estado)}")
+
+                                    reserva.observacion?.let {
+                                        Text(
+                                            text = "Observación de la directiva: $it",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+
+                                    if (reserva.estado == EstadoReserva.CONFIRMADA) {
+                                        reserva.instruccionesPago?.let {
+                                            Text(
+                                                text = "Pago: $it",
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                        }
+                                    }
 
                                     if (
-                                        reserva.estado ==
-                                        EstadoReserva.PENDIENTE
+                                        reserva.estado == EstadoReserva.PENDIENTE ||
+                                        reserva.estado == EstadoReserva.AJUSTE_SOLICITADO
                                     ) {
                                         OutlinedButton(
                                             onClick = {
                                                 reservaACancelar = reserva.id
                                             },
-                                            enabled =
-                                                state.cancelandoId == null,
+                                            enabled = state.cancelandoId == null,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
-                                                if (
-                                                    state.cancelandoId ==
-                                                    reserva.id
-                                                ) {
+                                                if (state.cancelandoId == reserva.id) {
                                                     "Cancelando…"
                                                 } else {
                                                     "Cancelar solicitud"

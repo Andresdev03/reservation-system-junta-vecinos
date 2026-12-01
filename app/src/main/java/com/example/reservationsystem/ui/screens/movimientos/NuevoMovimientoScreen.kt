@@ -368,34 +368,6 @@ fun NuevoMovimientoScreen(
                     }
                 }
             }
-            /*
-            Button(
-                onClick = {
-                    val resultado = viewModel.agregarMovimiento(form)
-
-                    val tieneErrores = resultado.descripcionError != null ||
-                            resultado.montoError != null ||
-                            resultado.fechaError != null
-
-                    if (tieneErrores) {
-                        form = resultado
-                    } else {
-                        onVolver()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (form.esEdicion) "Actualizar" else "Guardar")
-            }
-
-            OutlinedButton(
-                onClick = onVolver,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Cancelar")
-            }
-
-             */
 
             Row(
                 modifier = Modifier

@@ -4,5 +4,6 @@ enum class EstadoReserva {
     PENDIENTE,
     CONFIRMADA,
     RECHAZADA,
+    AJUSTE_SOLICITADO,
     CANCELADA
 }
