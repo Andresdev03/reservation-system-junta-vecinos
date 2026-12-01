@@ -68,4 +68,7 @@ object ApiClient {
     }
 
     // finanzasApi se agrega en el bloque 3.
+    val finanzasApi: FinanzasApi by lazy {
+        retrofit(ApiConfig.FINANZAS_URL, clienteConToken).create(FinanzasApi::class.java)
+    }
 }

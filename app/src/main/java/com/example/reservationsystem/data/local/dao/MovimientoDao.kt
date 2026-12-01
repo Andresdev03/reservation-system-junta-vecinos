@@ -1,39 +1,34 @@
 package com.example.reservationsystem.data.local.dao
 
-
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
+import androidx.room.Transaction
 import com.example.reservationsystem.data.local.entity.MovimientoEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface MovimientoDao {
-    @Query(value = "SELECT * FROM movimientos ORDER BY id DESC")
-    fun getAllMovimientos(): Flow<List<MovimientoEntity>>
+abstract class MovimientoDao {
 
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertMovimiento(movimiento: MovimientoEntity)
+    @Query("SELECT * FROM movimientos ORDER BY fecha DESC, id DESC")
+    abstract fun getAllMovimientos(): Flow<List<MovimientoEntity>>
 
-    @Query(value = "SELECT COALESCE(SUM(monto), 0) FROM movimientos WHERE tipo = 'INGRESO'")
-    fun getTotalIngresos(): Flow<Double>
+    @Query("SELECT * FROM movimientos WHERE id = :id LIMIT 1")
+    abstract suspend fun getMovimientoById(id: Int): MovimientoEntity?
 
-    @Query(value = "SELECT COALESCE(SUM(monto), 0) FROM movimientos WHERE tipo = 'GASTO'")
-    fun getTotalGastos(): Flow<Double>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsert(movimiento: MovimientoEntity)
 
-    @Delete
-    suspend fun deleteMovimiento(
-        movimiento: MovimientoEntity
-    ): Int
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertTodos(movimientos: List<MovimientoEntity>)
 
-    @Query(value = "SELECT * FROM movimientos WHERE id = :id LIMIT 1")
-    suspend fun getMovimientoById(id: Int): MovimientoEntity?
+    @Query("DELETE FROM movimientos")
+    abstract suspend fun borrarTodos()
 
-    @Update
-    suspend fun updateMovimiento(
-        movimiento: MovimientoEntity
-    ): Int
+    @Transaction
+    open suspend fun reemplazarTodos(movimientos: List<MovimientoEntity>) {
+        borrarTodos()
+        upsertTodos(movimientos)
+    }
 }

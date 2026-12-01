@@ -22,4 +22,16 @@ object DatabaseMigrations {
             db.execSQL("ALTER TABLE reservas ADD COLUMN instruccionesPago TEXT")
         }
     }
+
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE movimientos ADD COLUMN estado TEXT NOT NULL DEFAULT 'VIGENTE'"
+            )
+            db.execSQL("ALTER TABLE movimientos ADD COLUMN categoriaId INTEGER")
+            db.execSQL("ALTER TABLE movimientos ADD COLUMN categoriaNombre TEXT")
+            db.execSQL("ALTER TABLE movimientos ADD COLUMN reservaId INTEGER")
+            db.execSQL("ALTER TABLE movimientos ADD COLUMN motivoAnulacion TEXT")
+        }
+    }
 }

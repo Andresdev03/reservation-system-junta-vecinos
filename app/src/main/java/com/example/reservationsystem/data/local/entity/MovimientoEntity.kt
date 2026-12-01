@@ -11,5 +11,10 @@ data class MovimientoEntity(
     val monto: Double,
     val tipo: TipoMovimiento,
     val fecha: String,
-    val rutaComprobante: String? = null
+    val rutaComprobante: String? = null,
+    val estado: String = "VIGENTE",
+    val categoriaId: Long? = null,
+    val categoriaNombre: String? = null,
+    val reservaId: Long? = null,
+    val motivoAnulacion: String? = null
 )

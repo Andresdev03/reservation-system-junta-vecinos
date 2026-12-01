@@ -31,6 +31,10 @@ import com.example.reservationsystem.data.remote.ApiError
 import com.example.reservationsystem.data.remote.DependenciaDto
 import com.example.reservationsystem.data.repository.AccionReserva
 import java.util.UUID
+import com.example.reservationsystem.data.repository.ComprobanteParaSubir
+import com.example.reservationsystem.data.repository.ComprobanteVista
+import kotlinx.coroutines.flow.map
+
 data class DashboardUiState(
     val movimientos: List<MovimientoEntity> = emptyList(),
     val reservas: List<ReservaEntity> = emptyList(),
@@ -41,6 +45,11 @@ data class DashboardUiState(
 ) {
     val saldo: Double get() = totalIngresos - totalGastos
 }
+
+data class ResumenUi(
+    val totalIngresos: Double = 0.0,
+    val totalGastos: Double = 0.0
+)
 class MainViewModel(
     private val repository: AppRepository,
     private val filtroMovimiento: MutableStateFlow<FiltroMovimiento> = MutableStateFlow(FiltroMovimiento.TODOS),
@@ -53,11 +62,13 @@ class MainViewModel(
     val mensajeExitoReserva: StateFlow<String?> = _mensajeExitoReserva
 ) : ViewModel() {
 
+    private val _resumen = MutableStateFlow(ResumenUi())
+
     val uiState = combine(
         repository.getMovimientos(),
         repository.getReservas(),
-        repository.getTotalIngresos(),
-        repository.getTotalGastos(),
+        _resumen.map { it.totalIngresos },
+        _resumen.map { it.totalGastos },
         filtroMovimiento
     ) { movimientos, reservas, ingresos, gastos, filtroActual ->
 
@@ -106,36 +117,6 @@ class MainViewModel(
         _mensajeExitoMovimiento.value = null
     }
 
-    /*
-    fun agregarMovimiento(
-        descripcion: String,
-        monto: String,
-        tipo: TipoMovimiento,
-        fecha: String
-    ): String? {
-        if (descripcion.isBlank()) return "La descripción es obligatoria"
-        if (monto.isBlank()) return "El monto es obligatorio"
-
-        val montoDouble = monto.toDoubleOrNull()
-            ?: return "El monto debe ser numérico"
-
-        if (montoDouble <= 0) return "El monto debe ser mayor que 0"
-
-        viewModelScope.launch {
-            repository.insertMovimiento(
-                MovimientoEntity(
-                    descripcion = descripcion,
-                    monto = montoDouble,
-                    tipo = tipo,
-                    fecha = fecha
-                )
-            )
-        }
-
-        return null
-    }
-     */
-
     fun limpiarEstadoTemporal() {
         filtroMovimiento.value = FiltroMovimiento.TODOS
         _mensajeExito.value = null
@@ -143,10 +124,83 @@ class MainViewModel(
         _mensajeExitoReserva.value = null
     }
 
+    private val _actualizandoMovimientos = MutableStateFlow(false)
+    val actualizandoMovimientos: StateFlow<Boolean> = _actualizandoMovimientos
+
     fun limpiarDatosLocales() {
         viewModelScope.launch {
             repository.limpiarReservasLocales()
+            repository.limpiarMovimientosLocales()
+            _resumen.value = ResumenUi()
         }
+    }
+
+    fun refrescarResumen() {
+        viewModelScope.launch {
+            actualizarResumen()
+        }
+    }
+
+    private suspend fun actualizarResumen() {
+        try {
+            val resumen = repository.obtenerResumen()
+            _resumen.value = ResumenUi(
+                totalIngresos = resumen.totalIngresos,
+                totalGastos = resumen.totalGastos
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Se conserva el último valor conocido.
+        }
+    }
+
+    fun refrescarMovimientos(
+        usuario: UsuarioSesion,
+        silencioso: Boolean = false
+    ) {
+        if (_actualizandoMovimientos.value) return
+        _actualizandoMovimientos.value = true
+
+        viewModelScope.launch {
+            try {
+                repository.refrescarMovimientos(usuario)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!silencioso) {
+                    _mensajeExitoMovimiento.value =
+                        e.message ?: "No se pudieron actualizar los movimientos."
+                }
+            } finally {
+                _actualizandoMovimientos.value = false
+            }
+        }
+    }
+
+    fun refrescarReservasInicio(usuario: UsuarioSesion) {
+        viewModelScope.launch {
+            try {
+                when {
+                    usuario.tienePermiso(Permiso.GESTIONAR_RESERVAS) ->
+                        repository.refrescarTodasLasReservas(usuario)
+
+                    usuario.tienePermiso(Permiso.SOLICITAR_RESERVA) ->
+                        repository.refrescarMisReservas(usuario)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Inicio no muestra errores: la pantalla de reservas sí lo hace.
+            }
+        }
+    }
+
+    suspend fun cargarComprobante(
+        movimientoId: Int,
+        usuario: UsuarioSesion
+    ): ComprobanteVista? {
+        return repository.obtenerComprobante(usuario, movimientoId)
     }
 
     fun refrescarReservas(usuario: UsuarioSesion) {
@@ -311,7 +365,8 @@ class MainViewModel(
     @RequiresApi(Build.VERSION_CODES.O)
     suspend fun guardarMovimiento(
         form: MovimientoFormState,
-        usuario: UsuarioSesion
+        usuario: UsuarioSesion,
+        comprobante: ComprobanteParaSubir? = null
     ): ResultadoOperacion<MovimientoFormState> {
         if (!usuario.tienePermiso(Permiso.GESTIONAR_MOVIMIENTOS)) {
             return ResultadoOperacion.Error(
@@ -321,10 +376,10 @@ class MainViewModel(
 
         val monto = form.monto.trim().toDoubleOrNull()
 
-        val descripcionError = if (form.descripcion.isBlank()) {
-            "La descripción es obligatoria."
-        } else {
-            null
+        val descripcionError = when {
+            form.descripcion.isBlank() -> "La descripción es obligatoria."
+            form.descripcion.trim().length > 255 -> "Máximo 255 caracteres."
+            else -> null
         }
 
         val montoError = when {
@@ -345,11 +400,16 @@ class MainViewModel(
 
             else -> {
                 try {
-                    LocalDate.parse(
+                    val fecha = LocalDate.parse(
                         form.fecha.trim(),
                         DateTimeFormatter.ISO_LOCAL_DATE
                     )
-                    null
+
+                    if (fecha.isAfter(LocalDate.now())) {
+                        "La fecha no puede ser futura."
+                    } else {
+                        null
+                    }
                 } catch (e: java.time.format.DateTimeParseException) {
                     "Usa una fecha válida con formato yyyy-MM-dd."
                 }
@@ -371,26 +431,36 @@ class MainViewModel(
         }
 
         return try {
-            val movimiento = MovimientoEntity(
-                id = form.id ?: 0,
-                descripcion = form.descripcion.trim(),
-                monto = requireNotNull(monto),
+            val movimientoId = repository.guardarMovimiento(
+                usuario = usuario,
+                id = form.id,
                 tipo = form.tipo,
-                fecha = form.fecha.trim(),
-                rutaComprobante = form.rutaComprobante
+                descripcion = form.descripcion,
+                monto = requireNotNull(monto),
+                fecha = form.fecha,
+                claveIdempotencia = form.claveIdempotencia
             )
 
-            if (form.esEdicion) {
-                repository.updateMovimiento(
-                    movimiento = movimiento,
-                    usuario = usuario
-                )
-            } else {
-                repository.insertMovimiento(
-                    movimiento = movimiento,
-                    usuario = usuario
-                )
+            if (comprobante != null) {
+                try {
+                    repository.adjuntarComprobante(
+                        usuario = usuario,
+                        movimientoId = movimientoId,
+                        bytes = comprobante.bytes,
+                        nombre = comprobante.nombre
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return ResultadoOperacion.Error(
+                        "El movimiento se guardó, pero el comprobante no se pudo subir: " +
+                                "${e.message ?: "error desconocido"}. " +
+                                "Pulsa Guardar para reintentar."
+                    )
+                }
             }
+
+            actualizarResumen()
 
             _mensajeExitoMovimiento.value = if (form.esEdicion) {
                 "Movimiento actualizado correctamente."
@@ -401,6 +471,10 @@ class MainViewModel(
             ResultadoOperacion.Exito(formularioValidado)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: ApiError) {
+            ResultadoOperacion.Error(
+                e.message ?: "No se pudo guardar el movimiento."
+            )
         } catch (e: Exception) {
             ResultadoOperacion.Error(
                 "No se pudo guardar el movimiento. " +
@@ -416,31 +490,6 @@ class MainViewModel(
             fechaError = null
         )
     }
-
-    /*
-    fun agregarReserva(
-        solicitante: String,
-        fecha: String,
-        horario: String
-    ): String? {
-        if (solicitante.isBlank()) return "El solicitante es obligatorio"
-        if (fecha.isBlank()) return "La fecha es obligatoria"
-        if (horario.isBlank()) return "El horario es obligatorio"
-
-        viewModelScope.launch {
-            repository.insertReserva(
-                ReservaEntity(
-                    solicitante = solicitante,
-                    fecha = fecha,
-                    horario = horario,
-                    estado = EstadoReserva.PENDIENTE
-                )
-            )
-        }
-
-        return null
-    }
-    */
 
     fun confirmarReserva(
         reserva: ReservaEntity,
@@ -500,31 +549,38 @@ class MainViewModel(
     }
 
     // Deletes
-    suspend fun eliminarMovimiento(
+    suspend fun anularMovimiento(
         movimiento: MovimientoEntity,
-        usuario: UsuarioSesion
+        usuario: UsuarioSesion,
+        motivo: String
     ): ResultadoOperacion<Unit> {
         if (!usuario.tienePermiso(Permiso.GESTIONAR_MOVIMIENTOS)) {
             return ResultadoOperacion.Error(
-                "Tu cuenta no tiene permisos para eliminar movimientos."
+                "Tu cuenta no tiene permisos para anular movimientos."
             )
         }
 
         return try {
-            repository.deleteMovimiento(
-                movimiento = movimiento,
-                usuario = usuario
+            repository.anularMovimiento(
+                usuario = usuario,
+                movimientoId = movimiento.id,
+                motivo = motivo
             )
 
-            _mensajeExitoMovimiento.value =
-                "Movimiento eliminado correctamente."
+            actualizarResumen()
+
+            _mensajeExitoMovimiento.value = "Movimiento anulado correctamente."
 
             ResultadoOperacion.Exito(Unit)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: ApiError) {
+            ResultadoOperacion.Error(
+                e.message ?: "No se pudo anular el movimiento."
+            )
         } catch (e: Exception) {
             ResultadoOperacion.Error(
-                "No se pudo eliminar el movimiento. Actualiza la lista e inténtalo nuevamente."
+                "No se pudo anular el movimiento. Actualiza la lista e inténtalo nuevamente."
             )
         }
     }

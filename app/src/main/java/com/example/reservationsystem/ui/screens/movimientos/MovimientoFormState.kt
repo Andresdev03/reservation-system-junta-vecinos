@@ -1,6 +1,7 @@
 package com.example.reservationsystem.ui.screens.movimientos
 
 import com.example.reservationsystem.domain.model.TipoMovimiento
+import java.util.UUID
 
 data class MovimientoFormState(
     val id: Int? = null,
@@ -9,6 +10,7 @@ data class MovimientoFormState(
     val fecha: String = "",
     val tipo: TipoMovimiento = TipoMovimiento.INGRESO,
     val rutaComprobante: String? = null,
+    val claveIdempotencia: String = UUID.randomUUID().toString(),
     val descripcionError: String? = null,
     val montoError: String? = null,
     val fechaError: String? = null

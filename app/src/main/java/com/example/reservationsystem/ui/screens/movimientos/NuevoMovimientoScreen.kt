@@ -51,6 +51,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import com.example.reservationsystem.domain.auth.UsuarioSesion
 import com.example.reservationsystem.domain.model.ResultadoOperacion
 import kotlinx.coroutines.CancellationException
+import android.content.Context
+import com.example.reservationsystem.data.repository.ComprobanteParaSubir
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,6 +71,7 @@ fun NuevoMovimientoScreen(
         mutableStateOf(MovimientoFormState())
     }
     var uriFoto by remember { mutableStateOf<Uri?>(null) }
+    var fotoNueva by remember { mutableStateOf<Uri?>(null) }
     var tipoExpandido by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
@@ -76,6 +81,7 @@ fun NuevoMovimientoScreen(
     ) { exito ->
         if (exito) {
             uriFoto?.let { uri ->
+                fotoNueva = uri
                 form = form.copy(
                     rutaComprobante = uri.toString()
                 )
@@ -392,14 +398,23 @@ fun NuevoMovimientoScreen(
 
                             val formularioAEnviar = form
 
+                            val fotoAEnviar = fotoNueva
+
                             scope.launch {
                                 var salir = false
 
                                 try {
+                                    val comprobante = fotoAEnviar?.let { uri ->
+                                        withContext(Dispatchers.IO) {
+                                            leerComprobante(context, uri)
+                                        }
+                                    }
+
                                     when (
                                         val resultado = viewModel.guardarMovimiento(
                                             form = formularioAEnviar,
-                                            usuario = usuario
+                                            usuario = usuario,
+                                            comprobante = comprobante
                                         )
                                     ) {
                                         is ResultadoOperacion.Exito -> {
@@ -414,6 +429,11 @@ fun NuevoMovimientoScreen(
                                             errorGuardado = resultado.mensaje
                                         }
                                     }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    errorGuardado = e.message
+                                        ?: "No se pudo guardar el movimiento."
                                 } finally {
                                     guardando = false
                                 }
@@ -438,4 +458,24 @@ fun NuevoMovimientoScreen(
             }
         }
     }
+}
+
+private const val MAXIMO_BYTES_COMPROBANTE = 5 * 1024 * 1024
+
+private fun leerComprobante(context: Context, uri: Uri): ComprobanteParaSubir {
+    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: throw IllegalStateException("No se pudo leer la foto del comprobante.")
+
+    if (bytes.isEmpty()) {
+        throw IllegalStateException("La foto del comprobante está vacía.")
+    }
+
+    if (bytes.size > MAXIMO_BYTES_COMPROBANTE) {
+        throw IllegalStateException("La foto supera el máximo de 5 MB.")
+    }
+
+    return ComprobanteParaSubir(
+        bytes = bytes,
+        nombre = "comprobante_${System.currentTimeMillis()}.jpg"
+    )
 }

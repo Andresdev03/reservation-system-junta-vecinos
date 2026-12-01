@@ -17,12 +17,28 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.reservationsystem.domain.model.EstadoReserva
 import com.example.reservationsystem.viewmodel.MainViewModel
+import androidx.compose.runtime.LaunchedEffect
+import com.example.reservationsystem.domain.auth.Permiso
+import com.example.reservationsystem.domain.auth.UsuarioSesion
 
 @Composable
 fun InicioScreen(
-    viewModel: MainViewModel
+    viewModel: MainViewModel,
+    usuario: UsuarioSesion
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(usuario.id) {
+        viewModel.refrescarResumen()
+        viewModel.refrescarReservasInicio(usuario)
+
+        if (usuario.tienePermiso(Permiso.VER_MOVIMIENTOS)) {
+            viewModel.refrescarMovimientos(usuario, silencioso = true)
+        }
+    }
+
+    val gestionaReservas = usuario.tienePermiso(Permiso.GESTIONAR_RESERVAS)
+    val veMovimientos = usuario.tienePermiso(Permiso.VER_MOVIMIENTOS)
 
     val reservasPendientes = state.reservas.count {
         it.estado == EstadoReserva.PENDIENTE
@@ -98,7 +114,7 @@ fun InicioScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Reservas",
+                        text = if (gestionaReservas) "Reservas" else "Mis reservas",
                         style = MaterialTheme.typography.titleMedium
                     )
 
@@ -128,24 +144,26 @@ fun InicioScreen(
                 }
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (veMovimientos) {
+                Card(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Movimientos",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Registrados")
-                        Text("${state.movimientos.size}")
+                        Text(
+                            text = "Movimientos",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Registrados")
+                            Text("${state.movimientos.size}")
+                        }
                     }
                 }
             }
